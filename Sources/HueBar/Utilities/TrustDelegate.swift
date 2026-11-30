@@ -1,7 +1,9 @@
 import Foundation
 import Security
+import os
 
 final class HueBridgeTrustDelegate: NSObject, URLSessionDelegate, @unchecked Sendable {
+    private static let logger = Logger(subsystem: "com.huebar", category: "HueBridgeTrustDelegate")
     let bridgeIP: String?
 
     init(bridgeIP: String? = nil) {
@@ -28,20 +30,24 @@ final class HueBridgeTrustDelegate: NSObject, URLSessionDelegate, @unchecked Sen
         guard SecTrustSetAnchorCertificates(serverTrust, HueBridgeRootCA.certificates as CFArray) == errSecSuccess,
               SecTrustSetAnchorCertificatesOnly(serverTrust, true) == errSecSuccess
         else {
+            Self.logger.error("Cannot configure Hue certificate anchors")
             return (.cancelAuthenticationChallenge, nil)
         }
 
         // Use basic X.509 policy (no hostname check) — the bridge cert's CN
         // is the bridge ID (e.g. "ECB5FAFFFE123456"), not the IP address.
         guard SecTrustSetPolicies(serverTrust, SecPolicyCreateBasicX509()) == errSecSuccess else {
+            Self.logger.error("Cannot configure Hue certificate policy")
             return (.cancelAuthenticationChallenge, nil)
         }
 
-        let isValid = SecTrustEvaluateWithError(serverTrust, nil)
+        var error: CFError?
+        let isValid = SecTrustEvaluateWithError(serverTrust, &error)
 
         if isValid {
             return (.useCredential, URLCredential(trust: serverTrust))
         } else {
+            Self.logger.error("Hue certificate verification failed (code \(error.map { CFErrorGetCode($0) } ?? 0))")
             return (.cancelAuthenticationChallenge, nil)
         }
     }

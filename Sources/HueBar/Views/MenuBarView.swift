@@ -50,6 +50,7 @@ struct MenuBarView: View {
             } else if let room = selectedRoom, let client = selectedClient ?? primaryClient {
                 RoomDetailView(
                     apiClient: client,
+                    bridgeConnection: bridgeManager.bridges.first { $0.client === client },
                     target: .room(room),
                     onBack: { withAnimation(.easeInOut(duration: 0.25)) { selectedRoom = nil; selectedClient = nil } }
                 )
@@ -58,6 +59,7 @@ struct MenuBarView: View {
             } else if let zone = selectedZone, let client = selectedClient ?? primaryClient {
                 RoomDetailView(
                     apiClient: client,
+                    bridgeConnection: bridgeManager.bridges.first { $0.client === client },
                     target: .zone(zone),
                     onBack: { withAnimation(.easeInOut(duration: 0.25)) { selectedZone = nil; selectedClient = nil } }
                 )
@@ -116,7 +118,9 @@ struct MenuBarView: View {
 
     @ViewBuilder
     private var multiBridgeContent: some View {
-        if bridgeManager.isLoading && bridgeManager.bridges.allSatisfy({ $0.client.rooms.isEmpty && $0.client.zones.isEmpty }) {
+        if bridgeManager.isLoading && bridgeManager.bridges.allSatisfy({
+            $0.client.rooms.isEmpty && $0.client.zones.isEmpty && $0.client.lastError == nil
+        }) {
             loadingView
         } else {
             FittingScrollView(maxHeight: maxListHeight) {
@@ -141,15 +145,14 @@ struct MenuBarView: View {
                 .padding(.horizontal)
                 .padding(.top, 8)
 
+            BridgeConnectionErrorView(bridge: bridge)
+
             switch bridge.status {
             case .disconnected, .connecting:
                 ProgressView()
                     .padding(.horizontal)
-            case .error(let message):
-                Label(message, systemImage: "exclamationmark.triangle")
-                    .foregroundStyle(.red)
-                    .font(.caption)
-                    .padding(.horizontal)
+            case .error:
+                EmptyView()
             case .connected:
                 if !bridge.client.rooms.isEmpty {
                     sectionHeader("Rooms", icon: "house")
@@ -233,12 +236,7 @@ struct MenuBarView: View {
             } else {
                 FittingScrollView(maxHeight: maxListHeight) {
                     VStack(alignment: .leading, spacing: 12) {
-                        if case .error(let message) = bridge.status {
-                            Label(message, systemImage: "exclamationmark.triangle")
-                                .foregroundStyle(.red)
-                                .font(.caption)
-                                .padding(.horizontal)
-                        }
+                        BridgeConnectionErrorView(bridge: bridge)
 
                         // Rooms
                         sectionHeader("Rooms", icon: "house")
@@ -316,7 +314,7 @@ struct MenuBarView: View {
 
     private func shouldShowInitialLoading(for bridge: BridgeConnection) -> Bool {
         let client = bridge.client
-        guard client.rooms.isEmpty && client.zones.isEmpty else { return false }
+        guard client.rooms.isEmpty && client.zones.isEmpty && client.lastError == nil else { return false }
         switch bridge.status {
         case .disconnected, .connecting:
             return true

@@ -223,6 +223,29 @@ struct EventStreamConnectionMockTests {
         #expect(MockSSEProtocol.requestCount >= 2, "Should have made at least 2 requests (1 failure + 1 success)")
     }
 
+    @Test func failureIsYieldedForUserVisibleRecovery() async throws {
+        MockSSEProtocol.responses = [(503, Data())]
+        MockSSEProtocol.requestCount = 0
+        let connection = EventStreamConnection(
+            bridgeIP: "192.0.2.1", applicationKey: "test-key", session: makeMockSession()
+        )
+        defer { connection.stop() }
+        let stream = connection.start()
+
+        let result = await withTimeout(seconds: 3) {
+            var iterator = stream.makeAsyncIterator()
+            return await iterator.next()
+        }
+
+        let message = try #require(result)
+        guard case .failed(let error) = message,
+              case HueAPIError.httpStatus(let status) = error else {
+            Issue.record("Expected an event stream failure with its HTTP status")
+            return
+        }
+        #expect(status == 503)
+    }
+
     @Test("Only one connection is created when start() is called multiple times")
     func startCreatesOneConnection() async {
         // Brief yield to drain any in-flight URLProtocol requests from prior tests,
@@ -274,6 +297,8 @@ struct EventStreamConnectionMockTests {
             var it = stream.makeAsyncIterator()
             while let message = await it.next() {
                 switch message {
+                case .failed:
+                    received.append("failed")
                 case .reconnected:
                     received.append("reconnected")
                 case .events(let events):

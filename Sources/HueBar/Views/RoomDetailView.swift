@@ -7,6 +7,7 @@ struct RoomDetailView: View {
     }
 
     @Bindable var apiClient: HueAPIClient
+    var bridgeConnection: BridgeConnection? = nil
     let target: GroupTarget
     let onBack: () -> Void
 
@@ -110,6 +111,10 @@ struct RoomDetailView: View {
             }
             .padding(.horizontal)
             .padding(.vertical, 10)
+
+            if let bridgeConnection {
+                BridgeConnectionErrorView(bridge: bridgeConnection)
+            }
 
             // Sliders
             if isOn, groupedLightId != nil {

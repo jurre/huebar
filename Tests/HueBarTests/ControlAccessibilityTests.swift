@@ -7,6 +7,47 @@ import Testing
 @Suite("Control accessibility", .serialized)
 @MainActor
 struct ControlAccessibilityTests {
+    private static let hotkeyManager = HotkeyManager()
+
+    @Test(arguments: [1, 2])
+    func retryingBridgesKeepErrorsVisibleWithoutCachedRooms(bridgeCount: Int) throws {
+        let bridges = try (0..<bridgeCount).map { index in
+            let client = try HueAPIClient(bridgeIP: "127.0.0.1:1234", applicationKey: "test-key")
+            client.lastError = "The bridge did not respond. Check your network or VPN."
+            let bridge = BridgeConnection(id: "bridge-\(index)", name: "Bridge \(index)", client: client)
+            bridge.status = .connecting
+            return bridge
+        }
+        let content = MenuBarView(
+            bridgeManager: BridgeManager(bridges: bridges),
+            hotkeyManager: Self.hotkeyManager,
+            sleepWakeManager: SleepWakeManager(),
+            onSignOut: {}
+        )
+
+        try withElements(content, expecting: bridges.map { "Retry connection to \($0.name)" }) { elements in
+            #expect(elements.contains { $0.accessibilityText() == "The bridge did not respond. Check your network or VPN." })
+        }
+    }
+
+    @Test func roomDetailsExposeConnectionFailureAndRetry() throws {
+        let client = try HueAPIClient(bridgeIP: "127.0.0.1:1234", applicationKey: "test-key")
+        let message = "Cannot reach the bridge. Check your network or VPN."
+        client.lastError = message
+        let bridge = BridgeConnection(id: "bridge", name: "Office", client: client)
+        bridge.status = .error(message)
+        let room = Room(
+            id: "room", metadata: GroupMetadata(name: "Office", archetype: nil),
+            services: [], children: []
+        )
+        try withElements(
+            RoomDetailView(apiClient: client, bridgeConnection: bridge, target: .room(room), onBack: {}),
+            expecting: ["Retry connection to Office"]
+        ) { elements in
+            #expect(elements.contains { $0.accessibilityText() == "Cannot reach the bridge. Check your network or VPN." })
+        }
+    }
+
     @Test func temperatureExposesValueAndCommitsAdjustments() throws {
         let locale = Locale(identifier: "en_US")
         let numberFormat = IntegerFormatStyle<Int>.number.locale(locale)
@@ -235,6 +276,13 @@ struct ControlAccessibilityTests {
         func accessibilityLabel() -> String? {
             guard supports(#selector(NSAccessibilityProtocol.accessibilityLabel)) else { return nil }
             return object.accessibilityLabel?()
+        }
+
+        func accessibilityText() -> String? {
+            if let label = accessibilityLabel() { return label }
+            let selector = #selector(NSAccessibilityProtocol.accessibilityValue)
+            guard let object = object as? NSObject, object.responds(to: selector) else { return nil }
+            return object.perform(selector)?.takeUnretainedValue() as? String
         }
 
         func accessibilityValueDescription() -> String? {

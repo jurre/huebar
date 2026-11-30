@@ -83,6 +83,85 @@ struct HueAPIClientTests {
 
     // MARK: - Tests
 
+    @Test func controlTimeoutIsVisibleUntilARequestSucceeds() async throws {
+        let client = makeClient()
+        defer { MockURLProtocol.requestHandler = nil }
+        MockURLProtocol.requestHandler = { _ in
+            throw URLError(.timedOut, userInfo: [
+                NSLocalizedDescriptionKey: "test-key sensitive transport detail",
+            ])
+        }
+
+        await #expect(throws: URLError.self) {
+            try await client.setSceneSpeed(id: "00000000-0000-0000-0000-000000000097", speed: 0.5)
+        }
+        let message = try #require(client.lastError)
+        #expect(message.contains("VPN"))
+        #expect(!message.contains("test-key"))
+        #expect(!message.contains("sensitive"))
+
+        MockURLProtocol.requestHandler = { request in
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (response, Data(#"{"errors":[],"data":[]}"#.utf8))
+        }
+        try await client.setSceneSpeed(id: "00000000-0000-0000-0000-000000000097", speed: 0.5)
+        #expect(client.lastError == nil)
+    }
+
+    @Test func failedRefreshLogsSafeDiagnostics() async throws {
+        let client = makeClient()
+        var messages: [String] = []
+        client.failureLogHandler = { messages.append($0) }
+        defer { MockURLProtocol.requestHandler = nil }
+        MockURLProtocol.requestHandler = { _ in
+            throw URLError(.timedOut, userInfo: [
+                NSLocalizedDescriptionKey: "test-key sensitive refresh detail",
+            ])
+        }
+
+        await client.fetchAll()
+
+        #expect(client.lastError != nil)
+        #expect(messages.contains { $0.contains("Refresh") && $0.contains("-1001") })
+        #expect(messages.allSatisfy { !$0.contains("test-key") && !$0.contains("sensitive") })
+    }
+
+    @Test func cancelledControlDoesNotShowAConnectionError() async throws {
+        let client = makeClient()
+        defer { MockURLProtocol.requestHandler = nil }
+        MockURLProtocol.requestHandler = { _ in throw URLError(.cancelled) }
+
+        await #expect(throws: URLError.self) {
+            try await client.setSceneSpeed(id: "00000000-0000-0000-0000-000000000097", speed: 0.5)
+        }
+        #expect(client.lastError == nil)
+    }
+
+    @Test func failedEventStreamReportsConnectionError() async throws {
+        let client = makeClient()
+        var failures: [String] = []
+        client.requestFailureHandler = { failures.append($0) }
+
+        await client.handleEventStreamMessage(.failed(URLError(.networkConnectionLost)))
+
+        #expect(client.lastError == "Cannot reach the bridge. Check your network or VPN.")
+        #expect(failures.count == 1)
+        #expect(failures.first == client.lastError)
+    }
+
+    @Test func unauthorizedRefreshExplainsHowToRecoverWithoutLeakingResponse() async throws {
+        let client = makeClient()
+        defer { MockURLProtocol.requestHandler = nil }
+        MockURLProtocol.requestHandler = { request in
+            let response = HTTPURLResponse(url: request.url!, statusCode: 403, httpVersion: nil, headerFields: nil)!
+            return (response, Data("test-key sensitive response".utf8))
+        }
+
+        await client.fetchAll()
+
+        #expect(client.lastError == "The bridge rejected access. Pair the bridge again in Settings.")
+    }
+
     @Test func controlFailuresAreLoggedWithoutSecrets() async throws {
         let client = makeClient()
         var messages: [String] = []
@@ -223,7 +302,9 @@ struct HueAPIClientTests {
             do {
                 try await performControl(operation, client: client)
                 Issue.record("Expected HTTP error")
-            } catch HueAPIError.invalidResponse {}
+            } catch HueAPIError.httpStatus(let status) {
+                #expect(status == 500)
+            }
         case "malformed":
             await #expect(throws: DecodingError.self) {
                 try await performControl(operation, client: client)
