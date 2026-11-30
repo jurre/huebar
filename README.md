@@ -105,6 +105,10 @@ swift run
 
 Room and zone color changes preview immediately and coalesce while dragging. Leaving the detail view sends the final selection; failed changes restore the last known color and reconcile with the bridge when reachable.
 
+Connection failures appear in the room list and room details. HueBar retries the connection automatically with increasing delays. Use Retry to reconnect immediately. Failed light commands are not replayed.
+
+If requests time out, make sure that your Mac can reach the bridge on the local network. A VPN can route bridge traffic away from Wi-Fi. Enable local-network access in your VPN configuration, or disconnect the VPN if your policy permits it. HueBar does not bypass the VPN.
+
 Room and zone cards blend the colors of their active lights horizontally, with vivid colors at the top and darker shading below. Scene and individual-light cards use the same treatment, with dark labels on near-white palettes. Card colors stay vivid when lights are dimmed; the brightness controls show the actual level.
 
 With VoiceOver, the color wheel exposes separate hue and saturation sliders with current values. The color-temperature control announces kelvin; increase it for warmer light or decrease it for cooler light. Light, room, and zone toggles announce their target names.

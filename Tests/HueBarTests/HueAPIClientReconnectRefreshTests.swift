@@ -81,6 +81,42 @@ private func makeAddEvent() -> HueEvent {
 @Suite(.serialized)
 @MainActor
 struct HueAPIClientReconnectRefreshTests {
+    @Test func refreshKeepsErrorVisibleUntilRecoveryCompletes() async throws {
+        let client = makeClient()
+        let message = "The bridge did not respond. Check your network or VPN."
+        client.lastError = message
+        let requests = RequestCounter()
+        DelayedURLProtocol.responder = { _ in
+            requests.increment()
+            return (0.1, emptyEnvelope)
+        }
+
+        let refresh = Task { await client.fetchAll() }
+        let started = await waitUntil { requests.count > 0 }
+        #expect(started)
+        #expect(client.lastError == message)
+        await refresh.value
+        #expect(client.lastError == nil)
+    }
+
+    @Test func disconnectDuringConnectDoesNotRestoreTheConnection() async throws {
+        let client = makeClient()
+        let requests = RequestCounter()
+        DelayedURLProtocol.responder = { _ in
+            requests.increment()
+            return (0.1, emptyEnvelope)
+        }
+        let bridge = BridgeConnection(id: "bridge", name: "Bridge", client: client)
+        let connect = Task { await bridge.connect() }
+        let started = await waitUntil { requests.count > 0 }
+        #expect(started)
+
+        bridge.disconnect()
+        await connect.value
+
+        #expect(bridge.status == .disconnected)
+    }
+
     @Test func reconnectRefreshSupersedesPendingDebouncedRefresh() async throws {
         // Arrange
         let client = makeClient()

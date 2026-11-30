@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 
 @testable import HueBar
@@ -116,6 +117,51 @@ extension CredentialStoreTests {
         #expect(context.client.groupedLights.first?.isOn == true)
         #expect(context.client.groupedLights.first?.brightness == 75)
         #expect(context.requestCount() == 5)
+    }
+
+    @Test func controlFailureMarksBridgeOfflineAndReconnectsWithoutReplayingCommand() async throws {
+        let commands = Mutex(0)
+        let context = createBridgeConnectionContext { request, _ in
+            if request.httpMethod == "PUT" {
+                commands.withLock { $0 += 1 }
+                throw URLError(.timedOut)
+            }
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (response, Data(#"{"errors":[],"data":[]}"#.utf8))
+        }
+        defer {
+            context.connection.disconnect()
+            BridgeConnectionRetryURLProtocol.requestHandler = nil
+        }
+        context.connection.status = .connected
+
+        await #expect(throws: URLError.self) {
+            try await context.client.setSceneSpeed(id: "00000000-0000-0000-0000-000000000097", speed: 0.5)
+        }
+        guard case .error = context.connection.status else {
+            Issue.record("A failed command must mark the bridge offline")
+            return
+        }
+        #expect(context.client.lastError != nil)
+        try await Task.sleep(for: .milliseconds(100))
+
+        #expect(context.connection.status == .connected)
+        #expect(context.client.lastError == nil)
+        #expect(context.requestCount() >= 6)
+        #expect(commands.withLock { $0 } == 1)
+    }
+
+    @Test func disconnectCancelsPendingRecoveryAndMarksBridgeDisconnected() async throws {
+        let context = createRetryTestContext()
+        defer { BridgeConnectionRetryURLProtocol.requestHandler = nil }
+        await context.connection.connect()
+
+        context.connection.disconnect()
+        let count = context.requestCount()
+        try await Task.sleep(for: .milliseconds(100))
+
+        #expect(context.connection.status == .disconnected)
+        #expect(context.requestCount() == count)
     }
 
     @Test func bridgeConnectionRefreshSkipsConnectedBridgeWithinCooldown() async throws {
