@@ -9,7 +9,7 @@ Thanks for your interest in contributing! HueBar is a small project and contribu
 3. Run: `swift run`
 4. Run tests: `swift test`
 
-Requires macOS 15 (Sequoia) and Xcode 16+.
+Requires macOS 15 (Sequoia) or later and Xcode 26.4+ (Swift 6.3+).
 
 ## Development with Mock Bridges
 
