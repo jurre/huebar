@@ -82,7 +82,8 @@ Rules for the reorder gesture, each confirmed with real pointer events in the pa
 - Attach it twice in `LightRowView`: with `.highPriorityGesture` on the name button, and with `.gesture` on the card. With only the card gesture, a drag that starts on the button delivers `onEnded` and no updates.
 - Never attach it with `.highPriorityGesture` or `.simultaneousGesture` to the whole card. The first takes drags from the brightness slider, and the second fires the button after a drag.
 - Keep `.contentShape` on the card before the gesture. The interactive glass card of an unlit room otherwise handles presses on its padding itself.
-- Read the translation in the list's named coordinate space, so the dragged row's own offset and a wheel scroll during the drag do not distort it.
+- Choose the drop slot from the pointer position and the current row frames, not from the drag translation and one row height. A long name wraps and makes its row taller, and the bridge can add or remove a row during a drag.
+- Read the pointer position and the row frames in the list's named coordinate space. Measure each row frame outside its `.offset`, so the frame is the slot of the row and the offset of a drag cannot change it.
 - Keep the drag state in `@GestureState`, so a cancelled drag (for example, the bridge deletes the held room) cannot leave rows offset.
 
 `RoomListReorderTests` drives the hosted list with synthetic mouse events. Those events do not reproduce the button rule above, so check a drag that starts on a room name in the running app after any change to the gesture attachments.
