@@ -120,6 +120,28 @@ struct RoomListReorderTests {
         #expect(context.client.rooms.map(\.name) == ["Living room", "Bedroom", "Kitchen"])
     }
 
+    @Test func rowsReturnToTheirSlotsWhenTheHeldRoomDisappears() throws {
+        // Arrange
+        let context = try createTestContext()
+        defer { context.cleanUp() }
+        let kitchen = try context.center(of: "Kitchen, off")
+        let bedroom = try context.center(of: "Bedroom, off")
+        let rowPitch = try context.center(of: "Living room, on").y - bedroom.y
+        context.press(at: kitchen)
+        context.move(from: kitchen, to: bedroom)
+
+        // Act
+        // The bridge reports that the held room was deleted.
+        context.client.rooms.removeAll { $0.name == "Kitchen" }
+        context.settle()
+
+        // Assert
+        // The shorter list moves in the window, so compare Bedroom with the row above it.
+        let gapAfter = try context.center(of: "Living room, on").y - context.center(of: "Bedroom, off").y
+        context.release(at: bedroom)
+        #expect(abs(gapAfter - rowPitch) < 2)
+    }
+
     @Test func clickingARoomStillOpensItsDetails() throws {
         // Arrange
         let context = try createTestContext()
@@ -209,6 +231,11 @@ struct RoomListReorderTests {
 
         func release(at point: CGPoint) {
             send(.leftMouseUp, at: point)
+        }
+
+        /// Lets pending view updates and row animations finish.
+        func settle() {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.5))
         }
 
         private func send(_ type: NSEvent.EventType, at point: CGPoint) {
