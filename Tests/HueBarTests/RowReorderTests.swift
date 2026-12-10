@@ -20,7 +20,7 @@ struct RowReorderTests {
         var reorder = try createTestContext(dragging: dragged).reorder
 
         // Act
-        reorder.translation = translation
+        reorder.translation = CGFloat(translation)
 
         // Assert
         #expect(reorder.destinationId == destination)
@@ -153,7 +153,7 @@ struct RowReorderTests {
         defer { context.cleanUp() }
         var reorder = context.reorder
         var rooms = context.rooms
-        reorder.translation = rows * rowPitch
+        reorder.translation = CGFloat(rows) * rowPitch
         let destinationId = try #require(reorder.destinationId)
 
         // Act
@@ -165,7 +165,7 @@ struct RowReorderTests {
 
     // MARK: - Test context
 
-    private let rowPitch: Double = 92
+    private let rowPitch: CGFloat = 92
     private let roomIds = ["living-room", "bedroom", "kitchen", "office", "hallway"]
 
     private struct TestContext {
