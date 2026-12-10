@@ -213,4 +213,46 @@ struct RoomOrderManagerTests {
         #expect(groups.map(\.id) == ["1", "2"])
         #expect(defaults.stringArray(forKey: orderKey) == nil)
     }
+
+    // MARK: - several bridges
+
+    @Test func moveKeepsTheSavedOrderOfAnotherBridge() {
+        // Arrange
+        let (firstBridge, defaults) = makeManager()
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let secondBridge = RoomOrderManager(defaults: defaults)
+        var firstRooms = [FakeGroup(id: "1", name: "Attic"), FakeGroup(id: "2", name: "Bedroom")]
+        var secondRooms = [FakeGroup(id: "3", name: "Cellar"), FakeGroup(id: "4", name: "Den")]
+        firstBridge.move(in: &firstRooms, fromId: "2", toId: "1", orderKey: orderKey, category: pinnedCategory)
+
+        // Act
+        secondBridge.move(in: &secondRooms, fromId: "4", toId: "3", orderKey: orderKey, category: pinnedCategory)
+
+        // Assert
+        // Each bridge sorts its rooms by the saved order when the app starts.
+        firstBridge.sort(&firstRooms, category: pinnedCategory)
+        secondBridge.sort(&secondRooms, category: pinnedCategory)
+        #expect(firstRooms.map(\.id) == ["2", "1"])
+        #expect(secondRooms.map(\.id) == ["4", "3"])
+    }
+
+    @Test func moveToEdgeKeepsTheSavedOrderOfAnotherBridge() {
+        // Arrange
+        let (firstBridge, defaults) = makeManager()
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let secondBridge = RoomOrderManager(defaults: defaults)
+        var firstRooms = [FakeGroup(id: "1", name: "Attic"), FakeGroup(id: "2", name: "Bedroom")]
+        var secondRooms = [FakeGroup(id: "3", name: "Cellar"), FakeGroup(id: "4", name: "Den")]
+        firstBridge.moveToEdge(in: &firstRooms, id: "2", toTop: true, orderKey: orderKey, category: pinnedCategory)
+
+        // Act
+        secondBridge.moveToEdge(in: &secondRooms, id: "4", toTop: true, orderKey: orderKey, category: pinnedCategory)
+
+        // Assert
+        // Each bridge sorts its rooms by the saved order when the app starts.
+        firstBridge.sort(&firstRooms, category: pinnedCategory)
+        secondBridge.sort(&secondRooms, category: pinnedCategory)
+        #expect(firstRooms.map(\.id) == ["2", "1"])
+        #expect(secondRooms.map(\.id) == ["4", "3"])
+    }
 }

@@ -68,7 +68,7 @@ Bridge IPs can be IPv4, IPv6, or include a port (for mock bridges). **Never spli
 ## Known Platform Limitations
 
 ### Drag-and-Drop in MenuBarExtra
-Drag-and-drop is **completely broken** in `MenuBarExtra` (`.window` style) panels. The `NSPanel` used by MenuBarExtra does not dispatch `NSDraggingDestination` events (`draggingEntered`, `draggingUpdated`, `performDragOperation`) to subviews. This was confirmed across five different approaches in Feb 2025:
+System drag-and-drop is **completely broken** in `MenuBarExtra` (`.window` style) panels. The `NSPanel` used by MenuBarExtra does not dispatch `NSDraggingDestination` events (`draggingEntered`, `draggingUpdated`, `performDragOperation`) to subviews. This was confirmed across five different approaches in Feb 2025:
 
 1. **SwiftUI `.dropDestination(for:)`** — drop targets never activate
 2. **SwiftUI `.onDrop` with `DropDelegate`** — `dropEntered`/`performDrop` never called
@@ -76,9 +76,22 @@ Drag-and-drop is **completely broken** in `MenuBarExtra` (`.window` style) panel
 4. **AppKit `beginDraggingSession`** for drag source + AppKit destinations — drag source works (outline visible) but destination events still never fire
 5. **Custom mouse-tracking** bypassing all drag-and-drop APIs — functional but felt unnatural; overlay NSView intercepting all events is fragile (caused infinite recursion crashes in event forwarding)
 
-**Current solution:** Context menu reordering (Move Up/Down/Top/Bottom) via `RoomOrderManager`. Custom order is persisted in UserDefaults.
+**Current solution:** Rooms and zones reorder with a plain SwiftUI `DragGesture`, which needs no drag session and no AppKit overlay. `RowReorder` holds the geometry of one drag, `MenuBarView` owns the gesture, and `RoomOrderManager` persists the order in UserDefaults. The context menu (Move Up/Down/Top/Bottom) stays as the keyboard and VoiceOver route.
 
-**If revisiting:** The root issue is the `NSPanel` window type. If Apple changes `MenuBarExtra` to use a different window type, or fixes drag event dispatch in panels, standard SwiftUI drag-and-drop (approach 1 or 2) would be the cleanest solution. Test with a simple `.draggable()` + `.dropDestination()` first before investing in workarounds.
+Rules for the reorder gesture, each confirmed with real pointer events in the panel:
+- Attach it twice in `LightRowView`: with `.highPriorityGesture` on the name button, and with `.gesture` on the card. With only the card gesture, a drag that starts on the button delivers `onEnded` and no updates.
+- Never attach it with `.highPriorityGesture` or `.simultaneousGesture` to the whole card. The first takes drags from the brightness slider, and the second fires the button after a drag.
+- Keep `.contentShape` on the card before the gesture. The interactive glass card of an unlit room otherwise handles presses on its padding itself.
+- Choose the drop slot from the pointer position and the current row frames, not from the drag translation and one row height. A long name wraps and makes its row taller, and the bridge can add or remove a row during a drag.
+- Read the pointer position and the row frames in the `.global` coordinate space. A coordinate space inside the scroll view moves when the list scrolls or changes, and the held row then leaves a pointer that holds still.
+- Measure each row frame outside its `.offset`, so the frame is the slot of the row and the offset of a drag cannot change it.
+- Keep the drag state in `@GestureState`, so a cancelled drag (for example, the bridge deletes the held room) cannot leave rows offset.
+- Key the drag state and the row frames by bridge connection (`ObjectIdentifier` of the client), not by row id only. One bridge can be connected twice, and the two sections then show rows with the same ids.
+- Pass the `$rowFrames` binding of the state to `ReorderableRow`. A computed `Binding` makes `MenuBarView.body` run on each scroll step.
+
+`RoomListReorderTests` drives the hosted list with synthetic mouse events. Those events do not reproduce the button rule above, so check a drag that starts on a room name in the running app after any change to the gesture attachments.
+
+**If revisiting system drag-and-drop:** The root issue is the `NSPanel` window type. If Apple changes `MenuBarExtra` to use a different window type, or fixes drag event dispatch in panels, standard SwiftUI drag-and-drop (approach 1 or 2) would be the cleanest solution. Test with a simple `.draggable()` + `.dropDestination()` first before investing in workarounds.
 
 ## UI Feedback Loops
 - SwiftUI `onChange` fires for BOTH user input AND programmatic updates — always guard against feedback loops
