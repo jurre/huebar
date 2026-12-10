@@ -53,6 +53,22 @@ struct RoomListReorderTests {
         #expect(context.client.rooms.map(\.name) == ["Bedroom", "Living room", "Kitchen"])
     }
 
+    @Test func draggingTheCardEdgeOfAnUnlitRoomReordersToo() throws {
+        // Arrange
+        let context = try createTestContext()
+        defer { context.cleanUp() }
+        let bedroom = try context.frame(of: "Bedroom, off")
+        let kitchen = try context.frame(of: "Kitchen, off")
+        // Unlit rooms draw an interactive glass card, which handles presses on its own.
+        let cardEdge = CGPoint(x: bedroom.minX - 7, y: bedroom.midY)
+
+        // Act
+        context.drag(from: cardEdge, to: CGPoint(x: cardEdge.x, y: kitchen.midY))
+
+        // Assert
+        #expect(context.client.rooms.map(\.name) == ["Living room", "Kitchen", "Bedroom"])
+    }
+
     @Test func clickingARoomStillOpensItsDetails() throws {
         // Arrange
         let context = try createTestContext()
