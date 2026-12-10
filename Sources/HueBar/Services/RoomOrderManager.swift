@@ -95,7 +95,7 @@ final class RoomOrderManager {
               fromIndex != toIndex else { return }
         let item = groups.remove(at: fromIndex)
         groups.insert(item, at: toIndex)
-        defaults.set(groups.map(\.id), forKey: orderKey)
+        saveOrder(of: groups, forKey: orderKey)
         // Re-sort to preserve pin priority invariant
         sort(&groups, category: category)
     }
@@ -106,7 +106,7 @@ final class RoomOrderManager {
         guard fromIndex != targetIndex else { return }
         let item = groups.remove(at: fromIndex)
         groups.insert(item, at: targetIndex)
-        defaults.set(groups.map(\.id), forKey: orderKey)
+        saveOrder(of: groups, forKey: orderKey)
         // Re-sort to preserve pin priority invariant
         sort(&groups, category: category)
     }
@@ -117,6 +117,13 @@ final class RoomOrderManager {
     var pinnedZoneIds: Set<String> { cachedPinnedZones }
 
     // MARK: - Private
+
+    /// All bridges share one saved order, so the rows of the other bridges keep their places in it.
+    private func saveOrder<T: LightGroup>(of groups: [T], forKey orderKey: String) {
+        let ids = groups.map(\.id)
+        let otherIds = (defaults.stringArray(forKey: orderKey) ?? []).filter { !ids.contains($0) }
+        defaults.set(otherIds + ids, forKey: orderKey)
+    }
 
     private func updateCache(_ pinned: Set<String>, for category: PinCategory) {
         switch category {
