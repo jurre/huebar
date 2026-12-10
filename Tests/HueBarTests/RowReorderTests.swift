@@ -127,12 +127,14 @@ struct RowReorderTests {
 
     // MARK: - Drag start
 
-    @Test func dragDoesNotStartBeforeTheRowsAreMeasured() {
+    @Test func dragDoesNotStartBeforeAllRowsAreMeasured() {
         // Arrange
         let drag = RowDrag(rowId: "bedroom", grabOffset: 0, pointerY: 240)
+        var measuredFrames = frames
+        measuredFrames["kitchen"] = nil
 
         // Act
-        let reorder = RowReorder(drag: drag, ids: roomIds, pinnedIds: [], frames: [:])
+        let reorder = RowReorder(drag: drag, ids: roomIds, pinnedIds: [], frames: measuredFrames)
 
         // Assert
         #expect(reorder == nil)
