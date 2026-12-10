@@ -120,6 +120,28 @@ struct RoomListReorderTests {
         #expect(context.client.rooms.map(\.name) == ["Living room", "Bedroom", "Kitchen"])
     }
 
+    @Test func eachSectionReordersItsOwnRowsWhenTwoConnectionsShareRoomIds() throws {
+        // Arrange
+        // A bridge that is added by discovery and again by address has two connections,
+        // and both list rooms with the same ids. The names differ here to tell the rows apart.
+        let context = try createTestContext(rooms: ["Bedroom", "Kitchen"], secondBridgeRooms: ["Garage", "Attic"])
+        defer { context.cleanUp() }
+        let secondClient = try #require(context.secondClient)
+        secondClient.rooms = zip(secondClient.rooms, context.client.rooms).map { room, twin in
+            Room(id: twin.id, metadata: room.metadata, services: room.services, children: room.children)
+        }
+        context.settle()
+
+        // Act
+        context.drag(from: try context.center(of: "Bedroom, off"), to: try context.center(of: "Kitchen, off"))
+        context.settle()
+        context.drag(from: try context.center(of: "Garage, off"), to: try context.center(of: "Attic, off"))
+
+        // Assert
+        #expect(context.client.rooms.map(\.name) == ["Kitchen", "Bedroom"])
+        #expect(secondClient.rooms.map(\.name) == ["Attic", "Garage"])
+    }
+
     @Test func rowsReturnToTheirSlotsWhenTheHeldRoomDisappears() throws {
         // Arrange
         let context = try createTestContext()
