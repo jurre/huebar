@@ -174,15 +174,31 @@ struct RoomListReorderTests {
         // The bridge reports that the room above both was deleted.
         context.client.rooms.removeAll { $0.name == "Living room" }
         context.settle()
-        // A real pointer never holds perfectly still.
-        let pointer = CGPoint(x: bedroom.x, y: bedroom.y + 1)
-        context.move(from: bedroom, to: pointer)
-        context.settle()
 
         // Assert
         let heldKitchen = try context.center(of: "Kitchen, off")
-        context.release(at: pointer)
-        #expect(abs(heldKitchen.y - pointer.y) < 3)
+        context.release(at: bedroom)
+        #expect(abs(heldKitchen.y - bedroom.y) < 3)
+    }
+
+    @Test func heldRoomStaysUnderThePointerWhenTheListScrolls() throws {
+        // Arrange
+        // Three rooms and three zones do not fit in the panel, so the list scrolls.
+        let context = try createTestContext(zones: ["Upstairs", "Downstairs", "Garden"])
+        defer { context.cleanUp() }
+        let livingRoom = try context.center(of: "Living room, on")
+        let bedroom = try context.center(of: "Bedroom, off")
+        context.press(at: livingRoom)
+        context.move(from: livingRoom, to: bedroom)
+
+        // Act
+        try context.scrollList(by: 40)
+        context.settle()
+
+        // Assert
+        let heldLivingRoom = try context.center(of: "Living room, on")
+        context.release(at: bedroom)
+        #expect(abs(heldLivingRoom.y - bedroom.y) < 3)
     }
 
     @Test func releasedRoomDropsOnTheRoomUnderThePointerAfterARoomAboveItDisappears() throws {
@@ -300,6 +316,22 @@ struct RoomListReorderTests {
 
         func release(at point: CGPoint) {
             send(.leftMouseUp, at: point)
+        }
+
+        /// Scrolls the room list down, as the scroll wheel does.
+        func scrollList(by distance: CGFloat) throws {
+            guard let scrollView = Self.scrollView(in: host) else { throw MissingElement(label: "room list scroll view") }
+            let clipView = scrollView.contentView
+            let before = clipView.bounds.origin
+            clipView.scroll(to: NSPoint(x: before.x, y: before.y + distance))
+            scrollView.reflectScrolledClipView(clipView)
+            // A list that fits in the window does not scroll, and the test would prove nothing.
+            guard clipView.bounds.origin.y != before.y else { throw MissingElement(label: "scrollable room list") }
+        }
+
+        private static func scrollView(in view: NSView) -> NSScrollView? {
+            if let scrollView = view as? NSScrollView { return scrollView }
+            return view.subviews.lazy.compactMap { scrollView(in: $0) }.first
         }
 
         /// Lets pending view updates and row animations finish.
