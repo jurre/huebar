@@ -142,6 +142,75 @@ struct RoomListReorderTests {
         #expect(abs(gapAfter - rowPitch) < 2)
     }
 
+    @Test func draggingARoomPastTallerRoomsDropsItOnTheRoomUnderThePointer() throws {
+        // Arrange
+        // A long name wraps, so its row is taller than the others.
+        let context = try createTestContext(rooms: [
+            "Living room", "West Main Reception Meeting Room", "East Main Reception Meeting Room", "Kitchen", "Office",
+        ])
+        defer { context.cleanUp() }
+        let livingRoom = try context.center(of: "Living room, on")
+        let kitchen = try context.center(of: "Kitchen, off")
+
+        // Act
+        context.drag(from: livingRoom, to: kitchen)
+
+        // Assert
+        #expect(context.client.rooms.map(\.name) == [
+            "West Main Reception Meeting Room", "East Main Reception Meeting Room", "Kitchen", "Living room", "Office",
+        ])
+    }
+
+    @Test func heldRoomStaysUnderThePointerWhenARoomAboveItDisappears() throws {
+        // Arrange
+        let context = try createTestContext()
+        defer { context.cleanUp() }
+        let kitchen = try context.center(of: "Kitchen, off")
+        let bedroom = try context.center(of: "Bedroom, off")
+        context.press(at: kitchen)
+        context.move(from: kitchen, to: bedroom)
+
+        // Act
+        // The bridge reports that the room above both was deleted.
+        context.client.rooms.removeAll { $0.name == "Living room" }
+        context.settle()
+        // A real pointer never holds perfectly still.
+        let pointer = CGPoint(x: bedroom.x, y: bedroom.y + 1)
+        context.move(from: bedroom, to: pointer)
+        context.settle()
+
+        // Assert
+        let heldKitchen = try context.center(of: "Kitchen, off")
+        context.release(at: pointer)
+        #expect(abs(heldKitchen.y - pointer.y) < 3)
+    }
+
+    @Test func releasedRoomDropsOnTheRoomUnderThePointerAfterARoomAboveItDisappears() throws {
+        // Arrange
+        let context = try createTestContext()
+        defer { context.cleanUp() }
+        let kitchen = try context.center(of: "Kitchen, off")
+        let bedroom = try context.center(of: "Bedroom, off")
+        // A quarter of the way back from Bedroom: still Bedroom's slot while Living room exists.
+        let pointer = CGPoint(x: bedroom.x, y: bedroom.y + (kitchen.y - bedroom.y) * 0.25)
+        context.press(at: kitchen)
+        context.move(from: kitchen, to: pointer)
+
+        // Act
+        // The bridge reports that the room above both was deleted, and the rooms below it move up.
+        context.client.rooms.removeAll { $0.name == "Living room" }
+        context.settle()
+        context.release(at: pointer)
+        context.settle()
+
+        // Assert
+        // The pointer is now over Kitchen's own slot, so the release moves nothing.
+        #expect(context.client.rooms.map(\.name) == ["Bedroom", "Kitchen"])
+        let kitchenSlot = try context.center(of: "Kitchen, off")
+        let bedroomSlot = try context.center(of: "Bedroom, off")
+        #expect(abs(kitchenSlot.y - pointer.y) < abs(bedroomSlot.y - pointer.y))
+    }
+
     @Test func clickingARoomStillOpensItsDetails() throws {
         // Arrange
         let context = try createTestContext()
@@ -280,7 +349,8 @@ struct RoomListReorderTests {
     private let livingRoomLightId = "00000000-0000-0000-0000-0000000000a1"
 
     private func createTestContext(
-        zones: [String] = [], pinned: String? = nil, secondBridgeRooms: [String] = []
+        rooms: [String] = ["Living room", "Bedroom", "Kitchen"], zones: [String] = [], pinned: String? = nil,
+        secondBridgeRooms: [String] = []
     ) throws -> TestContext {
         let enhancedUI = NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface")
         NSApplication.shared.accessibilitySetValue(true, forAttribute: enhancedUI)
@@ -289,7 +359,7 @@ struct RoomListReorderTests {
         configuration.protocolClasses = [SilentURLProtocol.self]
         let session = URLSession(configuration: configuration)
 
-        let client = makeClient(rooms: ["Living room", "Bedroom", "Kitchen"], zones: zones, session: session)
+        let client = makeClient(rooms: rooms, zones: zones, session: session)
         if let pinned, let room = client.rooms.first(where: { $0.name == pinned }) {
             client.toggleRoomPin(room.id)
         }
