@@ -4,6 +4,7 @@ import os
 
 enum HueAPIError: Error, LocalizedError {
     case bridgeError(String)
+    case httpStatus(Int)
     case invalidResponse
     case invalidResourceId
     case invalidBridgeIP
@@ -11,6 +12,7 @@ enum HueAPIError: Error, LocalizedError {
     var errorDescription: String? {
         switch self {
         case .bridgeError(let message): message
+        case .httpStatus(let status): "Bridge request failed (HTTP \(status))"
         case .invalidResponse: "Invalid response from bridge"
         case .invalidResourceId: "Invalid resource identifier"
         case .invalidBridgeIP: "Invalid bridge IP address"
@@ -23,9 +25,10 @@ enum HueAPIError: Error, LocalizedError {
 final class HueAPIClient {
     private static let logger = Logger(subsystem: "com.huebar", category: "HueAPIClient")
     @ObservationIgnored var failureLogHandler: ((String) -> Void)?
+    @ObservationIgnored var requestFailureHandler: ((String) -> Void)?
 
     private func logFailure(_ message: String) {
-        Self.logger.error("\(message, privacy: .public)")
+        Self.logger.error("Bridge \(self.bridgeIP, privacy: .private): \(message, privacy: .public)")
         failureLogHandler?(message)
     }
 
@@ -112,7 +115,7 @@ final class HueAPIClient {
     /// Fetch all rooms, zones, and grouped lights concurrently
     func fetchAll() async {
         isLoading = true
-        lastError = nil
+        defer { isLoading = false }
 
         do {
             async let fetchedRooms: [Room] = fetchRooms()
@@ -122,6 +125,7 @@ final class HueAPIClient {
             async let fetchedLights: [HueLight] = fetchLights()
 
             let (r, z, g, s, l) = try await (fetchedRooms, fetchedZones, fetchedGroupedLights, fetchedScenes, fetchedLights)
+            guard !Task.isCancelled else { return }
             rooms = r
             zones = z
             orderManager.sortRooms(&rooms)
@@ -129,11 +133,12 @@ final class HueAPIClient {
             groupedLights = g
             scenes = s
             lights = l
+            lastError = nil
         } catch {
-            lastError = error.localizedDescription
+            guard !Self.isCancellation(error) else { return }
+            logFailure("Refresh failed: \(Self.safeFailureCategory(error))")
+            recordRequestFailure(error)
         }
-
-        isLoading = false
     }
 
     /// Fetch rooms from the bridge
@@ -584,6 +589,7 @@ final class HueAPIClient {
         let stream = connection.start()
         eventConsumingTask = Task { [weak self] in
             for await message in stream {
+                guard !Task.isCancelled else { break }
                 await self?.handleEventStreamMessage(message)
             }
         }
@@ -600,6 +606,8 @@ final class HueAPIClient {
 
     func handleEventStreamMessage(_ message: EventStreamMessage) async {
         switch message {
+        case .failed(let error):
+            recordRequestFailure(error)
         case .reconnected:
             // The full refresh supersedes a pending debounced one. Waiting for it to finish keeps its
             // older snapshot from landing after ours.
@@ -850,6 +858,7 @@ final class HueAPIClient {
             throw HueAPIError.invalidResponse
         }
         var request = URLRequest(url: url)
+        request.timeoutInterval = 10
         request.httpMethod = method
         request.setValue(applicationKey, forHTTPHeaderField: "hue-application-key")
         if method == "PUT" {
@@ -863,11 +872,13 @@ final class HueAPIClient {
         do {
             try await refresh()
         } catch {
+            guard !Self.isCancellation(error) else { return }
             logFailure("Failed to refresh state after control request failure: \(Self.safeFailureCategory(error))")
+            recordRequestFailure(error)
         }
     }
 
-    private static func safeFailureCategory(_ error: any Error) -> String {
+    nonisolated static func safeFailureCategory(_ error: any Error) -> String {
         if let urlError = error as? URLError {
             return "transport (URL error \(urlError.code.rawValue))"
         }
@@ -875,12 +886,58 @@ final class HueAPIClient {
         if let apiError = error as? HueAPIError {
             switch apiError {
             case .bridgeError: return "bridge API"
+            case .httpStatus(let status): return "HTTP \(status)"
             case .invalidResponse: return "invalid response"
             case .invalidResourceId: return "invalid resource identifier"
             case .invalidBridgeIP: return "invalid bridge address"
             }
         }
         return "request failure"
+    }
+
+    private func recordRequestFailure(_ error: any Error) {
+        guard !Self.isCancellation(error) else { return }
+        let message: String
+        if let error = error as? URLError {
+            switch error.code {
+            case .timedOut:
+                message = "The bridge did not respond. Check your network or VPN."
+            case .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed,
+                 .networkConnectionLost, .notConnectedToInternet:
+                message = "Cannot reach the bridge. Check your network or VPN."
+            case .secureConnectionFailed, .serverCertificateHasBadDate,
+                 .serverCertificateUntrusted, .serverCertificateHasUnknownRoot,
+                 .serverCertificateNotYetValid:
+                message = "Cannot verify the bridge certificate."
+            default:
+                message = "The bridge connection failed (URL error \(error.code.rawValue))."
+            }
+        } else if let error = error as? HueAPIError {
+            switch error {
+            case .httpStatus(401), .httpStatus(403):
+                message = "The bridge rejected access. Pair the bridge again in Settings."
+            case .httpStatus(let status):
+                message = "The bridge request failed (HTTP \(status))."
+            case .bridgeError:
+                message = "The bridge rejected the request."
+            case .invalidResponse:
+                message = "The bridge returned an invalid response."
+            case .invalidResourceId:
+                message = "The light or scene identifier is invalid."
+            case .invalidBridgeIP:
+                message = "The bridge address is invalid."
+            }
+        } else if error is DecodingError {
+            message = "Cannot read the bridge response."
+        } else {
+            message = "The bridge request failed."
+        }
+        lastError = message
+        requestFailureHandler?(message)
+    }
+
+    nonisolated static func isCancellation(_ error: any Error) -> Bool {
+        error is CancellationError || (error as? URLError)?.code == .cancelled
     }
 
     /// Log only locally generated diagnostics: URLs, headers, bodies, and error descriptions may contain secrets.
@@ -894,7 +951,7 @@ final class HueAPIClient {
             if let httpResponse = response as? HTTPURLResponse {
                 failure = "HTTP \(httpResponse.statusCode)"
                 guard (200...299).contains(httpResponse.statusCode) else {
-                    throw HueAPIError.invalidResponse
+                    throw HueAPIError.httpStatus(httpResponse.statusCode)
                 }
             } else {
                 failure = "non-HTTP response"
@@ -908,11 +965,14 @@ final class HueAPIClient {
                     throw HueAPIError.bridgeError(error.description)
                 }
             }
+            lastError = nil
         } catch {
+            if Self.isCancellation(error) { throw error }
             if let urlError = error as? URLError {
                 failure = "transport (URL error \(urlError.code.rawValue))"
             }
             logFailure("PUT \(resource) \(operation.rawValue) failed: \(failure)")
+            recordRequestFailure(error)
             throw error
         }
     }
@@ -920,9 +980,11 @@ final class HueAPIClient {
     private func fetch<T: Decodable & Sendable>(path: String) async throws -> [T] {
         let request = try makeRequest(path: path)
         let (data, response) = try await session.data(for: request)
-        guard let httpResponse = response as? HTTPURLResponse,
-              (200...299).contains(httpResponse.statusCode) else {
+        guard let httpResponse = response as? HTTPURLResponse else {
             throw HueAPIError.invalidResponse
+        }
+        guard (200...299).contains(httpResponse.statusCode) else {
+            throw HueAPIError.httpStatus(httpResponse.statusCode)
         }
         let hueResponse = try JSONDecoder().decode(HueResponse<T>.self, from: data)
 

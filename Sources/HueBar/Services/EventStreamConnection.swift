@@ -5,6 +5,7 @@ import Synchronization
 private let logger = Logger(subsystem: "com.huebar", category: "EventStreamConnection")
 
 enum EventStreamMessage: Sendable {
+    case failed(any Error)
     case reconnected
     case events([HueEvent])
 }
@@ -89,8 +90,10 @@ final class EventStreamConnection: Sendable {
                         request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
 
                         let (bytes, response) = try await session.bytes(for: request)
-                        guard let httpResponse = response as? HTTPURLResponse,
-                              httpResponse.statusCode == 200 else { throw HueAPIError.invalidResponse }
+                        guard let httpResponse = response as? HTTPURLResponse else { throw HueAPIError.invalidResponse }
+                        guard httpResponse.statusCode == 200 else {
+                            throw HueAPIError.httpStatus(httpResponse.statusCode)
+                        }
 
                         if shouldResyncOnConnect {
                             continuation.yield(.reconnected)
@@ -114,7 +117,9 @@ final class EventStreamConnection: Sendable {
                     } catch is CancellationError {
                         break
                     } catch {
-                        logger.error("Event stream connection failed for \(bridgeIP, privacy: .private): \(error.localizedDescription, privacy: .public)")
+                        guard !Task.isCancelled, !HueAPIClient.isCancellation(error) else { break }
+                        logger.error("Event stream failed: \(HueAPIClient.safeFailureCategory(error), privacy: .public)")
+                        continuation.yield(.failed(error))
                     }
 
                     // Missed events are recovered by a resync on the next successful connect.

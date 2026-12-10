@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import os
 
 enum BridgeConnectionStatus: Sendable, Equatable {
     case disconnected
@@ -11,6 +12,7 @@ enum BridgeConnectionStatus: Sendable, Equatable {
 @Observable
 @MainActor
 final class BridgeConnection: Identifiable {
+    private static let logger = Logger(subsystem: "com.huebar", category: "BridgeConnection")
     static let defaultRefreshInterval: TimeInterval = 30
 
     let id: String
@@ -28,6 +30,7 @@ final class BridgeConnection: Identifiable {
     @ObservationIgnored private var retryAttempt: Int = 0
     @ObservationIgnored private var reconnectTask: Task<Void, Never>?
     @ObservationIgnored private var lastFetchAllAttemptAt: Date?
+    @ObservationIgnored private var connectionAttemptID: UUID?
 
     init(
         credentials: BridgeCredentials,
@@ -43,6 +46,7 @@ final class BridgeConnection: Identifiable {
         self.minimumRefreshInterval = minimumRefreshInterval
         self.currentDate = currentDate
         self.client = try HueAPIClient(bridgeIP: credentials.bridgeIP, applicationKey: credentials.applicationKey)
+        observeRequestFailures()
     }
 
     init(
@@ -61,6 +65,14 @@ final class BridgeConnection: Identifiable {
         self.maxRetryDelay = maxRetryDelay
         self.minimumRefreshInterval = minimumRefreshInterval
         self.currentDate = currentDate
+        observeRequestFailures()
+    }
+
+    private func observeRequestFailures() {
+        client.requestFailureHandler = { [weak self] message in
+            guard let self, self.status == .connected else { return }
+            self.failConnection(message)
+        }
     }
 
     /// Connect to the bridge: fetch all data and start event stream
@@ -68,15 +80,19 @@ final class BridgeConnection: Identifiable {
         guard status != .connected, status != .connecting else { return }
         reconnectTask?.cancel()
         reconnectTask = nil
+        let attemptID = UUID()
+        connectionAttemptID = attemptID
         status = .connecting
+        Self.logger.info("Connecting to bridge \(self.id, privacy: .private)")
         markFetchAllAttempt()
         await client.fetchAll()
+        guard connectionAttemptID == attemptID else { return }
         if let error = client.lastError {
-            status = .error(error)
-            scheduleReconnect()
+            failConnection(error)
         } else {
             status = .connected
             retryAttempt = 0
+            Self.logger.info("Bridge \(self.id, privacy: .private) connection restored")
             client.startEventStream()
         }
     }
@@ -96,10 +112,12 @@ final class BridgeConnection: Identifiable {
 
     /// Disconnect from the bridge
     func disconnect() {
+        connectionAttemptID = nil
         reconnectTask?.cancel()
         reconnectTask = nil
         retryAttempt = 0
         client.stopEventStream()
+        status = .disconnected
     }
 
     /// Compute an exponentially growing retry delay, capped at `maximum`.
@@ -120,12 +138,13 @@ final class BridgeConnection: Identifiable {
     private func refreshConnectedBridge() async {
         reconnectTask?.cancel()
         reconnectTask = nil
+        let attemptID = UUID()
+        connectionAttemptID = attemptID
         markFetchAllAttempt()
         await client.fetchAll()
+        guard connectionAttemptID == attemptID else { return }
         if let error = client.lastError {
-            status = .error(error)
-            client.stopEventStream()
-            scheduleReconnect()
+            failConnection(error)
         } else {
             status = .connected
             retryAttempt = 0
@@ -141,6 +160,13 @@ final class BridgeConnection: Identifiable {
         lastFetchAllAttemptAt = currentDate()
     }
 
+    private func failConnection(_ message: String) {
+        if case .error = status { return }
+        status = .error(message)
+        client.stopEventStream()
+        scheduleReconnect()
+    }
+
     private func scheduleReconnect() {
         reconnectTask?.cancel()
         let delay = Self.computeRetryDelay(
@@ -149,6 +175,7 @@ final class BridgeConnection: Identifiable {
             maximum: maxRetryDelay
         )
         retryAttempt += 1
+        Self.logger.warning("Bridge \(self.id, privacy: .private) unavailable; reconnect attempt \(self.retryAttempt) in \(String(describing: delay), privacy: .public)")
         reconnectTask = Task { [weak self, delay] in
             do {
                 try await Task.sleep(for: delay)
