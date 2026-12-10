@@ -11,8 +11,9 @@ struct MenuBarView: View {
     @State private var selectedClient: HueAPIClient?
     @State private var showSettings = false
     @State private var refreshTask: Task<Void, Never>?
-    /// The room or zone drag in progress.
-    @State private var reorder: RowReorder?
+    /// The room or zone drag in progress. SwiftUI clears it when the gesture ends or is cancelled,
+    /// so rows never keep the offsets of a drag that lost its row.
+    @GestureState private var reorder: RowReorder?
     /// Height of one room or zone row. All rows have the same height.
     @State private var rowHeight: CGFloat = 0
     /// Height of pushed screens, and the most the room list may grow to.
@@ -364,23 +365,26 @@ struct MenuBarView: View {
         for id: String, in ids: [String], pinnedIds: Set<String>, rowSpacing: CGFloat,
         onMove: @escaping (_ fromId: String, _ toId: String) -> Void
     ) -> AnyGesture<DragGesture.Value> {
-        AnyGesture(
+        func rowReorder(movedBy translation: CGFloat) -> RowReorder? {
+            var reorder = RowReorder(
+                draggedId: id, ids: ids, pinnedIds: pinnedIds, rowPitch: rowHeight + rowSpacing
+            )
+            reorder?.translation = translation
+            return reorder
+        }
+        return AnyGesture(
             // The list space stays in place while the dragged row moves under the pointer.
             DragGesture(minimumDistance: Self.reorderDragThreshold, coordinateSpace: .named(Self.listCoordinateSpace))
-                .onChanged { value in
-                    if reorder?.draggedId != id {
-                        reorder = RowReorder(
-                            draggedId: id, ids: ids, pinnedIds: pinnedIds, rowPitch: rowHeight + rowSpacing
-                        )
+                .updating($reorder) { value, reorder, _ in
+                    if reorder?.draggedId == id {
+                        reorder?.translation = value.translation.height
+                    } else {
+                        reorder = rowReorder(movedBy: value.translation.height)
                     }
-                    reorder?.translation = value.translation.height
                 }
-                .onEnded { _ in
-                    let destinationId = reorder?.destinationId
-                    withAnimation(Self.reorderAnimation) {
-                        if let destinationId { onMove(id, destinationId) }
-                        reorder = nil
-                    }
+                .onEnded { value in
+                    guard let destinationId = rowReorder(movedBy: value.translation.height)?.destinationId else { return }
+                    withAnimation(Self.reorderAnimation) { onMove(id, destinationId) }
                 }
         )
     }
