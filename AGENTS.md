@@ -86,6 +86,8 @@ Rules for the reorder gesture, each confirmed with real pointer events in the pa
 - Read the pointer position and the row frames in the `.global` coordinate space. A coordinate space inside the scroll view moves when the list scrolls or changes, and the held row then leaves a pointer that holds still.
 - Measure each row frame outside its `.offset`, so the frame is the slot of the row and the offset of a drag cannot change it.
 - Keep the drag state in `@GestureState`, so a cancelled drag (for example, the bridge deletes the held room) cannot leave rows offset.
+- Key the drag state and the row frames by bridge connection (`ObjectIdentifier` of the client), not by row id only. One bridge can be connected twice, and the two sections then show rows with the same ids.
+- Pass the `$rowFrames` binding of the state to `ReorderableRow`. A computed `Binding` makes `MenuBarView.body` run on each scroll step.
 
 `RoomListReorderTests` drives the hosted list with synthetic mouse events. Those events do not reproduce the button rule above, so check a drag that starts on a room name in the running app after any change to the gesture attachments.
 
