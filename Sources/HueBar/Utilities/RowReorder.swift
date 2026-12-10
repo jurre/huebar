@@ -1,6 +1,6 @@
 import CoreGraphics
 
-/// A row drag as its gesture reports it, in the coordinate space of the list.
+/// A row drag as its gesture reports it, in the coordinate space of the row frames.
 struct RowDrag: Equatable {
     let rowId: String
     /// Distance from the top of the row to the point where the pointer took it.

@@ -14,7 +14,7 @@ struct MenuBarView: View {
     /// The room or zone drag in progress. SwiftUI clears it when the gesture ends or is cancelled,
     /// so rows never keep the offsets of a drag that lost its row.
     @GestureState private var rowDrag: RowDrag?
-    /// Where each room or zone row is in the list when no drag moves it, by row id.
+    /// Where each room or zone row is in the panel when no drag moves it, by row id.
     @State private var rowFrames: [String: CGRect] = [:]
     /// Height of pushed screens, and the most the room list may grow to.
     private static let panelHeight: CGFloat = 550
@@ -23,7 +23,6 @@ struct MenuBarView: View {
     /// Pointer travel that turns a press on a row into a drag, so that a click stays a click.
     private static let reorderDragThreshold: CGFloat = 6
     fileprivate static let reorderAnimation = Animation.snappy(duration: 0.2)
-    fileprivate static let listCoordinateSpace = "roomList"
 
     /// Room list scroll area cap, so header + list never exceed `panelHeight`.
     private var maxListHeight: CGFloat {
@@ -139,7 +138,6 @@ struct MenuBarView: View {
                     }
                 }
                 .padding(.vertical, 8)
-                .coordinateSpace(.named(Self.listCoordinateSpace))
                 .hueGlassContainer(spacing: 12)
             }
             .hueScrollEdge()
@@ -317,7 +315,6 @@ struct MenuBarView: View {
                         }
                     }
                     .padding(.vertical, 8)
-                    .coordinateSpace(.named(Self.listCoordinateSpace))
                     .hueGlassContainer(spacing: 12)
                 }
                 .hueScrollEdge()
@@ -376,8 +373,9 @@ struct MenuBarView: View {
         for id: String, onDrop: @escaping (_ pointerY: CGFloat) -> Void
     ) -> AnyGesture<DragGesture.Value> {
         AnyGesture(
-            // The pointer and the row frames share the list space, which stays in place during a drag.
-            DragGesture(minimumDistance: Self.reorderDragThreshold, coordinateSpace: .named(Self.listCoordinateSpace))
+            // The pointer and the row frames share the global space. A still pointer keeps its place
+            // there when the list scrolls or changes under it, and the row frames follow the list.
+            DragGesture(minimumDistance: Self.reorderDragThreshold, coordinateSpace: .global)
                 .updating($rowDrag) { value, drag, _ in
                     if drag?.rowId == id {
                         drag?.pointerY = value.location.y
@@ -427,9 +425,7 @@ private struct ReorderableRow: ViewModifier {
             // The dragged row follows the pointer exactly. The other rows slide to make room.
             .animation(isDragged ? nil : MenuBarView.reorderAnimation, value: offset)
             // Measured outside the offset, so the frame is the slot of the row, not where a drag draws it.
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(MenuBarView.listCoordinateSpace)) } action: {
-                rowFrames[id] = $0
-            }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { rowFrames[id] = $0 }
             .zIndex(isDragged ? 1 : 0)
     }
 }
