@@ -91,6 +91,8 @@ struct LightRowView: View {
         .modifier(ColorCardStyle(
             colors: isOn ? colors : nil, cornerRadius: 14, shadowOpacity: 0.3, shadowRadius: 6
         ))
+        // The glass card of an unlit room handles presses itself, so claim the whole card.
+        .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .gesture(reorderGesture)
         .padding(.horizontal)
         .onAppear {
