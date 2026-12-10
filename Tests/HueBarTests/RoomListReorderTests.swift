@@ -69,6 +69,57 @@ struct RoomListReorderTests {
         #expect(context.client.rooms.map(\.name) == ["Living room", "Kitchen", "Bedroom"])
     }
 
+    @Test func draggingAZoneReordersTheZones() throws {
+        // Arrange
+        let context = try createTestContext(zones: ["Upstairs", "Downstairs"])
+        defer { context.cleanUp() }
+        let upstairs = try context.center(of: "Upstairs, off")
+        let downstairs = try context.center(of: "Downstairs, off")
+
+        // Act
+        context.drag(from: upstairs, to: downstairs)
+
+        // Assert
+        #expect(context.client.zones.map(\.name) == ["Downstairs", "Upstairs"])
+        #expect(context.client.rooms.map(\.name) == ["Living room", "Bedroom", "Kitchen"])
+    }
+
+    @Test func unpinnedRoomCannotBeDraggedAboveThePinnedRoom() throws {
+        // Arrange
+        let context = try createTestContext(pinned: "Living room")
+        defer { context.cleanUp() }
+        let kitchen = try context.center(of: "Kitchen, off")
+        let livingRoom = try context.center(of: "Living room, on")
+        let bedroom = try context.center(of: "Bedroom, off")
+
+        // Act
+        context.press(at: kitchen)
+        context.move(from: kitchen, to: livingRoom)
+        let heldKitchen = try context.center(of: "Kitchen, off")
+        context.release(at: livingRoom)
+
+        // Assert
+        // The held row stops in the first slot below the pinned room, where Bedroom was.
+        #expect(abs(heldKitchen.y - bedroom.y) < 2)
+        #expect(context.client.rooms.map(\.name) == ["Living room", "Kitchen", "Bedroom"])
+    }
+
+    @Test func draggingARoomOfTheSecondBridgeReordersThatBridge() throws {
+        // Arrange
+        let context = try createTestContext(secondBridgeRooms: ["Garage", "Attic"])
+        defer { context.cleanUp() }
+        let secondClient = try #require(context.secondClient)
+        let attic = try context.center(of: "Attic, off")
+        let garage = try context.center(of: "Garage, off")
+
+        // Act
+        context.drag(from: attic, to: garage)
+
+        // Assert
+        #expect(secondClient.rooms.map(\.name) == ["Attic", "Garage"])
+        #expect(context.client.rooms.map(\.name) == ["Living room", "Bedroom", "Kitchen"])
+    }
+
     @Test func clickingARoomStillOpensItsDetails() throws {
         // Arrange
         let context = try createTestContext()
@@ -105,6 +156,7 @@ struct RoomListReorderTests {
     @MainActor
     private struct TestContext {
         let client: HueAPIClient
+        let secondClient: HueAPIClient?
         let host: NSView
         let window: NSWindow
         let cleanUp: @MainActor () -> Void
@@ -135,8 +187,17 @@ struct RoomListReorderTests {
         }
 
         func drag(from start: CGPoint, to end: CGPoint) {
+            press(at: start)
+            move(from: start, to: end)
+            release(at: end)
+        }
+
+        func press(at point: CGPoint) {
+            send(.leftMouseDown, at: point)
+        }
+
+        func move(from start: CGPoint, to end: CGPoint) {
             let steps = 12
-            send(.leftMouseDown, at: start)
             for step in 1...steps {
                 let progress = CGFloat(step) / CGFloat(steps)
                 send(.leftMouseDragged, at: CGPoint(
@@ -144,7 +205,10 @@ struct RoomListReorderTests {
                     y: start.y + (end.y - start.y) * progress
                 ))
             }
-            send(.leftMouseUp, at: end)
+        }
+
+        func release(at point: CGPoint) {
+            send(.leftMouseUp, at: point)
         }
 
         private func send(_ type: NSEvent.EventType, at point: CGPoint) {
@@ -177,35 +241,47 @@ struct RoomListReorderTests {
         let label: String
     }
 
+    /// Never answers. A connected bridge refreshes when the list appears, and a failed refresh
+    /// would remove its rooms from the list.
+    private final class SilentURLProtocol: URLProtocol, @unchecked Sendable {
+        override class func canInit(with request: URLRequest) -> Bool { true }
+        override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+        override func startLoading() {}
+        override func stopLoading() {}
+    }
+
     private let livingRoomLightId = "00000000-0000-0000-0000-0000000000a1"
 
-    private func createTestContext() throws -> TestContext {
+    private func createTestContext(
+        zones: [String] = [], pinned: String? = nil, secondBridgeRooms: [String] = []
+    ) throws -> TestContext {
         let enhancedUI = NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface")
         NSApplication.shared.accessibilitySetValue(true, forAttribute: enhancedUI)
 
-        let client = HueAPIClient(
-            bridgeIP: "127.0.0.1", applicationKey: "fixture",
-            session: URLSession(configuration: .ephemeral)
-        )
-        let lightIds = ["Living room": livingRoomLightId, "Bedroom": UUID().uuidString, "Kitchen": UUID().uuidString]
-        client.rooms = ["Living room", "Bedroom", "Kitchen"].map { name in
-            Room(
-                id: UUID().uuidString, metadata: GroupMetadata(name: name, archetype: nil),
-                services: [ResourceLink(rid: lightIds[name] ?? "", rtype: "grouped_light")], children: []
-            )
-        }
-        client.groupedLights = client.rooms.compactMap(\.groupedLightId).map { id in
-            GroupedLight(
-                id: id, on: OnState(on: id == livingRoomLightId),
-                dimming: DimmingState(brightness: 80), colorTemperature: nil
-            )
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [SilentURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+
+        let client = makeClient(rooms: ["Living room", "Bedroom", "Kitchen"], zones: zones, session: session)
+        if let pinned, let room = client.rooms.first(where: { $0.name == pinned }) {
+            client.toggleRoomPin(room.id)
         }
         let bridge = BridgeConnection(id: "bridge", name: "Home", client: client)
-        // A connecting bridge shows its cached rooms and skips the refresh on appear.
-        bridge.status = .connecting
+        var bridges = [bridge]
+        var secondClient: HueAPIClient?
+        if secondBridgeRooms.isEmpty {
+            // A connecting bridge shows its cached rooms and skips the refresh on appear.
+            bridge.status = .connecting
+        } else {
+            let second = makeClient(rooms: secondBridgeRooms, zones: [], session: session)
+            bridges.append(BridgeConnection(id: "second-bridge", name: "Garden", client: second))
+            secondClient = second
+            // Bridge sections list rooms only for connected bridges.
+            bridges.forEach { $0.status = .connected }
+        }
 
         let host = NSHostingView(rootView: MenuBarView(
-            bridgeManager: BridgeManager(bridges: [bridge]),
+            bridgeManager: BridgeManager(bridges: bridges),
             hotkeyManager: Self.hotkeyManager,
             sleepWakeManager: SleepWakeManager(),
             onSignOut: {}
@@ -219,10 +295,40 @@ struct RoomListReorderTests {
         // SwiftUI ignores mouse events until the window is on screen, so park it out of sight.
         window.setFrameOrigin(NSPoint(x: -4000, y: -4000))
         window.orderFrontRegardless()
-        return TestContext(client: client, host: host, window: window) {
+        return TestContext(client: client, secondClient: secondClient, host: host, window: window) {
             window.close()
-            // The client stores a custom order in the standard defaults of the test process.
-            UserDefaults.standard.removeObject(forKey: RoomOrderManager.roomOrderKey)
+            // The clients store order and pins in the standard defaults of the test process.
+            for key in [
+                RoomOrderManager.roomOrderKey, RoomOrderManager.zoneOrderKey,
+                RoomOrderManager.PinCategory.rooms.key,
+            ] {
+                UserDefaults.standard.removeObject(forKey: key)
+            }
         }
+    }
+
+    private func makeClient(rooms: [String], zones: [String], session: URLSession) -> HueAPIClient {
+        let client = HueAPIClient(bridgeIP: "127.0.0.1", applicationKey: "fixture", session: session)
+        client.rooms = rooms.map { name in
+            let lightId = name == "Living room" ? livingRoomLightId : UUID().uuidString
+            return Room(
+                id: UUID().uuidString, metadata: GroupMetadata(name: name, archetype: nil),
+                services: [ResourceLink(rid: lightId, rtype: "grouped_light")], children: []
+            )
+        }
+        client.zones = zones.map { name in
+            Zone(
+                id: UUID().uuidString, metadata: GroupMetadata(name: name, archetype: nil),
+                services: [ResourceLink(rid: UUID().uuidString, rtype: "grouped_light")], children: []
+            )
+        }
+        client.groupedLights = (client.rooms.compactMap(\.groupedLightId) + client.zones.compactMap(\.groupedLightId))
+            .map { id in
+                GroupedLight(
+                    id: id, on: OnState(on: id == livingRoomLightId),
+                    dimming: DimmingState(brightness: 80), colorTemperature: nil
+                )
+            }
+        return client
     }
 }
