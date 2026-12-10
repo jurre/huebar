@@ -171,7 +171,7 @@ struct MenuBarView: View {
                                 selectedRoom = room
                             }
                         }
-                        .modifier(ReorderableRow(id: room.id, reorder: roomReorder(of: bridge.client), rowFrames: rowFrames(of: bridge.client)))
+                        .modifier(ReorderableRow(id: room.id, reorder: roomReorder(of: bridge.client), list: ObjectIdentifier(bridge.client), rowFrames: $rowFrames))
                         .contextMenu {
                             Button(bridge.client.isRoomPinned(room.id) ? "Unpin" : "Pin to Top") {
                                 withAnimation { bridge.client.toggleRoomPin(room.id) }
@@ -206,7 +206,7 @@ struct MenuBarView: View {
                                 selectedZone = zone
                             }
                         }
-                        .modifier(ReorderableRow(id: zone.id, reorder: zoneReorder(of: bridge.client), rowFrames: rowFrames(of: bridge.client)))
+                        .modifier(ReorderableRow(id: zone.id, reorder: zoneReorder(of: bridge.client), list: ObjectIdentifier(bridge.client), rowFrames: $rowFrames))
                         .contextMenu {
                             Button(bridge.client.isZonePinned(zone.id) ? "Unpin" : "Pin to Top") {
                                 withAnimation { bridge.client.toggleZonePin(zone.id) }
@@ -255,7 +255,7 @@ struct MenuBarView: View {
                             LightRowView(apiClient: client, name: room.name, archetype: room.metadata.archetype, groupedLightId: room.groupedLightId, groupId: room.id, isPinned: client.isRoomPinned(room.id), reorderGesture: roomReorderGesture(room, of: client)) {
                                 withAnimation(.easeInOut(duration: 0.25)) { selectedRoom = room }
                             }
-                            .modifier(ReorderableRow(id: room.id, reorder: roomReorder(of: bridge.client), rowFrames: rowFrames(of: bridge.client)))
+                            .modifier(ReorderableRow(id: room.id, reorder: roomReorder(of: bridge.client), list: ObjectIdentifier(bridge.client), rowFrames: $rowFrames))
                             .contextMenu {
                                 Button(client.isRoomPinned(room.id) ? "Unpin" : "Pin to Top") {
                                     withAnimation { client.toggleRoomPin(room.id) }
@@ -288,7 +288,7 @@ struct MenuBarView: View {
                                 LightRowView(apiClient: client, name: zone.name, archetype: zone.metadata.archetype, groupedLightId: zone.groupedLightId, groupId: zone.id, isPinned: client.isZonePinned(zone.id), reorderGesture: zoneReorderGesture(zone, of: client)) {
                                     withAnimation(.easeInOut(duration: 0.25)) { selectedZone = zone }
                                 }
-                                .modifier(ReorderableRow(id: zone.id, reorder: zoneReorder(of: bridge.client), rowFrames: rowFrames(of: bridge.client)))
+                                .modifier(ReorderableRow(id: zone.id, reorder: zoneReorder(of: bridge.client), list: ObjectIdentifier(bridge.client), rowFrames: $rowFrames))
                                 .contextMenu {
                                     Button(client.isZonePinned(zone.id) ? "Unpin" : "Pin to Top") {
                                         withAnimation { client.toggleZonePin(zone.id) }
@@ -349,11 +349,6 @@ struct MenuBarView: View {
         listDrag?.client == ObjectIdentifier(client) ? listDrag?.drag : nil
     }
 
-    private func rowFrames(of client: HueAPIClient) -> Binding<[String: CGRect]> {
-        let list = ObjectIdentifier(client)
-        return Binding { rowFrames[list] ?? [:] } set: { rowFrames[list] = $0 }
-    }
-
     private func roomReorderGesture(_ room: Room, of client: HueAPIClient) -> AnyGesture<DragGesture.Value> {
         reorderGesture(for: room.id, of: client) { pointerY in
             let drag = RowDrag(rowId: room.id, grabOffset: 0, pointerY: pointerY)
@@ -376,7 +371,7 @@ struct MenuBarView: View {
         of drag: RowDrag?, of client: HueAPIClient, in ids: [String], pinnedIds: Set<String>
     ) -> RowReorder? {
         guard let drag else { return nil }
-        return RowReorder(drag: drag, ids: ids, pinnedIds: pinnedIds, frames: rowFrames(of: client).wrappedValue)
+        return RowReorder(drag: drag, ids: ids, pinnedIds: pinnedIds, frames: rowFrames[ObjectIdentifier(client)] ?? [:])
     }
 
     /// A plain `DragGesture`, because `MenuBarExtra` panels never deliver system drag-and-drop events.
@@ -433,7 +428,9 @@ private struct ReorderableRow: ViewModifier {
     let id: String
     /// The drag in progress in the list of this row, if any.
     let reorder: RowReorder?
-    @Binding var rowFrames: [String: CGRect]
+    /// The bridge connection that owns the row.
+    let list: ObjectIdentifier
+    @Binding var rowFrames: [ObjectIdentifier: [String: CGRect]]
 
     func body(content: Content) -> some View {
         let isDragged = reorder?.drag.rowId == id
@@ -445,7 +442,7 @@ private struct ReorderableRow: ViewModifier {
             // The dragged row follows the pointer exactly. The other rows slide to make room.
             .animation(isDragged ? nil : MenuBarView.reorderAnimation, value: offset)
             // Measured outside the offset, so the frame is the slot of the row, not where a drag draws it.
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { rowFrames[id] = $0 }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { rowFrames[list, default: [:]][id] = $0 }
             .zIndex(isDragged ? 1 : 0)
     }
 }
