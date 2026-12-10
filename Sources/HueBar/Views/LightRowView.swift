@@ -7,6 +7,9 @@ struct LightRowView: View {
     let groupedLightId: String?
     let groupId: String
     var isPinned: Bool = false
+    /// Drag that moves this row in its list. It sits on the name button and on the card
+    /// background, so the toggle and the brightness slider keep their own gestures.
+    var reorderGesture: AnyGesture<DragGesture.Value>?
     let onTap: () -> Void
 
     @State private var sliderBrightness: Double = 0
@@ -52,6 +55,8 @@ struct LightRowView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                // A plain gesture on the card never sees a drag that starts on the button.
+                .highPriorityGesture(reorderGesture)
                 .accessibilityLabel("\(name), \(isOn ? "on" : "off")")
                 .accessibilityHint("Open room details")
 
@@ -86,6 +91,7 @@ struct LightRowView: View {
         .modifier(ColorCardStyle(
             colors: isOn ? colors : nil, cornerRadius: 14, shadowOpacity: 0.3, shadowRadius: 6
         ))
+        .gesture(reorderGesture)
         .padding(.horizontal)
         .onAppear {
             sliderBrightness = max(groupedLight?.displayBrightness ?? 0, 1)
