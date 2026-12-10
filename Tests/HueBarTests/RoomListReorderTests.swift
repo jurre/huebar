@@ -124,7 +124,9 @@ struct RoomListReorderTests {
         // Arrange
         // A bridge that is added by discovery and again by address has two connections,
         // and both list rooms with the same ids. The names differ here to tell the rows apart.
-        let context = try createTestContext(rooms: ["Bedroom", "Kitchen"], secondBridgeRooms: ["Garage", "Attic"])
+        let context = try createTestContext(
+            rooms: ["Bedroom", "Kitchen", "Office"], secondBridgeRooms: ["Garage", "Attic"]
+        )
         defer { context.cleanUp() }
         let secondClient = try #require(context.secondClient)
         secondClient.rooms = zip(secondClient.rooms, context.client.rooms).map { room, twin in
@@ -135,11 +137,20 @@ struct RoomListReorderTests {
         // Act
         context.drag(from: try context.center(of: "Bedroom, off"), to: try context.center(of: "Kitchen, off"))
         context.settle()
-        context.drag(from: try context.center(of: "Garage, off"), to: try context.center(of: "Attic, off"))
+        let bedroom = try context.center(of: "Bedroom, off")
+        let garage = try context.center(of: "Garage, off")
+        let attic = try context.center(of: "Attic, off")
+        context.press(at: garage)
+        context.move(from: garage, to: attic)
+        context.settle()
+        let bedroomDuringDrag = try context.center(of: "Bedroom, off")
+        context.release(at: attic)
 
         // Assert
-        #expect(context.client.rooms.map(\.name) == ["Kitchen", "Bedroom"])
+        #expect(context.client.rooms.map(\.name) == ["Kitchen", "Bedroom", "Office"])
         #expect(secondClient.rooms.map(\.name) == ["Attic", "Garage"])
+        // Garage has the id of Bedroom, and Bedroom is in the other section.
+        #expect(abs(bedroomDuringDrag.y - bedroom.y) < 1)
     }
 
     @Test func rowsReturnToTheirSlotsWhenTheHeldRoomDisappears() throws {
