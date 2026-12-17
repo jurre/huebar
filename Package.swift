@@ -8,7 +8,7 @@ let package = Package(
         .macOS(.v15),
     ],
     dependencies: [
-        .package(url: "https://github.com/swiftlang/swift-testing.git", exact: "6.4.3"),
+        .package(url: "https://github.com/swiftlang/swift-testing.git", exact: "6.4.4"),
     ],
     targets: [
         .executableTarget(
