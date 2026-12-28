@@ -76,11 +76,11 @@ System drag-and-drop is **completely broken** in `MenuBarExtra` (`.window` style
 4. **AppKit `beginDraggingSession`** for drag source + AppKit destinations — drag source works (outline visible) but destination events still never fire
 5. **Custom mouse-tracking** bypassing all drag-and-drop APIs — functional but felt unnatural; overlay NSView intercepting all events is fragile (caused infinite recursion crashes in event forwarding)
 
-**Current solution:** Rooms and zones reorder with a plain SwiftUI `DragGesture`, which needs no drag session and no AppKit overlay. `RowReorder` holds the geometry of one drag, `MenuBarView` owns the gesture, and `RoomOrderManager` persists the order in UserDefaults. The context menu (Move Up/Down/Top/Bottom) stays as the keyboard and VoiceOver route.
+**Current solution:** Rooms and zones reorder with a plain SwiftUI `DragGesture`, which needs no drag session and no AppKit overlay. The gesture is active only in reorder mode: the arrows button in the header starts it, and Done (or closing the panel) ends it. `RowReorder` holds the geometry of one drag, `MenuBarView` owns the gesture and the mode, and `RoomOrderManager` persists the order in UserDefaults. The context menu (Move Up/Down/Top/Bottom) stays as the keyboard and VoiceOver route.
 
 Rules for the reorder gesture, each confirmed with real pointer events in the panel:
-- Attach it twice in `LightRowView`: with `.highPriorityGesture` on the name button, and with `.gesture` on the card. With only the card gesture, a drag that starts on the button delivers `onEnded` and no updates.
-- Never attach it with `.highPriorityGesture` or `.simultaneousGesture` to the whole card. The first takes drags from the brightness slider, and the second fires the button after a drag.
+- Attach the gesture only in reorder mode (`reorderGesture` is nil otherwise). Outside the mode, a drag that misses the toggle or the slider must not move a room.
+- In reorder mode, turn off hit testing on the row content and attach the gesture with `.gesture` on the card. The whole card is then the drag target, and a drag that starts on the name button needs no `.highPriorityGesture`.
 - Keep `.contentShape` on the card before the gesture. The interactive glass card of an unlit room otherwise handles presses on its padding itself.
 - Choose the drop slot from the pointer position and the current row frames, not from the drag translation and one row height. A long name wraps and makes its row taller, and the bridge can add or remove a row during a drag.
 - Read the pointer position and the row frames in the `.global` coordinate space. A coordinate space inside the scroll view moves when the list scrolls or changes, and the held row then leaves a pointer that holds still.
@@ -89,7 +89,7 @@ Rules for the reorder gesture, each confirmed with real pointer events in the pa
 - Key the drag state and the row frames by bridge connection (`ObjectIdentifier` of the client), not by row id only. One bridge can be connected twice, and the two sections then show rows with the same ids.
 - Pass the `$rowFrames` binding of the state to `ReorderableRow`. A computed `Binding` makes `MenuBarView.body` run on each scroll step.
 
-`RoomListReorderTests` drives the hosted list with synthetic mouse events. Those events do not reproduce the button rule above, so check a drag that starts on a room name in the running app after any change to the gesture attachments.
+`RoomListReorderTests` drives the hosted list with synthetic mouse events. Check a drag in the running app after any change to the gesture attachments.
 
 **If revisiting system drag-and-drop:** The root issue is the `NSPanel` window type. If Apple changes `MenuBarExtra` to use a different window type, or fixes drag event dispatch in panels, standard SwiftUI drag-and-drop (approach 1 or 2) would be the cleanest solution. Test with a simple `.draggable()` + `.dropDestination()` first before investing in workarounds.
 

@@ -11,6 +11,8 @@ struct MenuBarView: View {
     @State private var selectedClient: HueAPIClient?
     @State private var showSettings = false
     @State private var refreshTask: Task<Void, Never>?
+    /// Rows can be dragged only in reorder mode, so a drag that misses a control never moves a room.
+    @State private var isReordering = false
     /// The room or zone drag in progress. SwiftUI clears it when the gesture ends or is cancelled,
     /// so rows never keep the offsets of a drag that lost its row.
     @GestureState private var listDrag: ListDrag?
@@ -96,16 +98,36 @@ struct MenuBarView: View {
         VStack(spacing: 0) {
             // Header
             HStack {
-                Text("HueBar")
-                    .font(.headline)
-                Spacer()
-                Button {
-                    withAnimation(.easeInOut(duration: 0.25)) { showSettings = true }
-                } label: {
-                    Image(systemName: "gearshape")
+                if isReordering {
+                    Text("Drag to reorder")
+                        .font(.headline)
+                    Spacer()
+                    Button("Done") {
+                        withAnimation(Self.reorderAnimation) { isReordering = false }
+                    }
+                    .keyboardShortcut(.defaultAction)
+                    .hueGlassButtonStyle(fallback: .bordered)
+                    .accessibilityLabel("Done reordering")
+                } else {
+                    Text("HueBar")
+                        .font(.headline)
+                    Spacer()
+                    Button {
+                        withAnimation(Self.reorderAnimation) { isReordering = true }
+                    } label: {
+                        Image(systemName: "arrow.up.arrow.down")
+                    }
+                    .hueGlassIconButtonStyle()
+                    .help("Reorder rooms and zones")
+                    .accessibilityLabel("Reorder rooms and zones")
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.25)) { showSettings = true }
+                    } label: {
+                        Image(systemName: "gearshape")
+                    }
+                    .hueGlassIconButtonStyle()
+                    .accessibilityLabel("Settings")
                 }
-                .hueGlassIconButtonStyle()
-                .accessibilityLabel("Settings")
             }
             .padding(.horizontal)
             .frame(height: Self.headerHeight)
@@ -120,6 +142,8 @@ struct MenuBarView: View {
                 singleBridgeContent
             }
         }
+        // The next time the panel opens, the rows are controls again.
+        .onDisappear { isReordering = false }
     }
 
     // MARK: - Multi-Bridge Content
@@ -255,7 +279,7 @@ struct MenuBarView: View {
                             LightRowView(apiClient: client, name: room.name, archetype: room.metadata.archetype, groupedLightId: room.groupedLightId, groupId: room.id, isPinned: client.isRoomPinned(room.id), reorderGesture: roomReorderGesture(room, of: client)) {
                                 withAnimation(.easeInOut(duration: 0.25)) { selectedRoom = room }
                             }
-                            .modifier(ReorderableRow(id: room.id, reorder: roomReorder(of: bridge.client), list: ObjectIdentifier(bridge.client), rowFrames: $rowFrames))
+                            .modifier(ReorderableRow(id: room.id, reorder: roomReorder(of: client), list: ObjectIdentifier(client), rowFrames: $rowFrames))
                             .contextMenu {
                                 Button(client.isRoomPinned(room.id) ? "Unpin" : "Pin to Top") {
                                     withAnimation { client.toggleRoomPin(room.id) }
@@ -288,7 +312,7 @@ struct MenuBarView: View {
                                 LightRowView(apiClient: client, name: zone.name, archetype: zone.metadata.archetype, groupedLightId: zone.groupedLightId, groupId: zone.id, isPinned: client.isZonePinned(zone.id), reorderGesture: zoneReorderGesture(zone, of: client)) {
                                     withAnimation(.easeInOut(duration: 0.25)) { selectedZone = zone }
                                 }
-                                .modifier(ReorderableRow(id: zone.id, reorder: zoneReorder(of: bridge.client), list: ObjectIdentifier(bridge.client), rowFrames: $rowFrames))
+                                .modifier(ReorderableRow(id: zone.id, reorder: zoneReorder(of: client), list: ObjectIdentifier(client), rowFrames: $rowFrames))
                                 .contextMenu {
                                     Button(client.isZonePinned(zone.id) ? "Unpin" : "Pin to Top") {
                                         withAnimation { client.toggleZonePin(zone.id) }
@@ -349,7 +373,7 @@ struct MenuBarView: View {
         listDrag?.client == ObjectIdentifier(client) ? listDrag?.drag : nil
     }
 
-    private func roomReorderGesture(_ room: Room, of client: HueAPIClient) -> AnyGesture<DragGesture.Value> {
+    private func roomReorderGesture(_ room: Room, of client: HueAPIClient) -> AnyGesture<DragGesture.Value>? {
         reorderGesture(for: room.id, of: client) { pointerY in
             let drag = RowDrag(rowId: room.id, grabOffset: 0, pointerY: pointerY)
             let reorder = rowReorder(of: drag, of: client, in: client.rooms.map(\.id), pinnedIds: client.pinnedRoomIds)
@@ -358,7 +382,7 @@ struct MenuBarView: View {
         }
     }
 
-    private func zoneReorderGesture(_ zone: Zone, of client: HueAPIClient) -> AnyGesture<DragGesture.Value> {
+    private func zoneReorderGesture(_ zone: Zone, of client: HueAPIClient) -> AnyGesture<DragGesture.Value>? {
         reorderGesture(for: zone.id, of: client) { pointerY in
             let drag = RowDrag(rowId: zone.id, grabOffset: 0, pointerY: pointerY)
             let reorder = rowReorder(of: drag, of: client, in: client.zones.map(\.id), pinnedIds: client.pinnedZoneIds)
@@ -375,9 +399,11 @@ struct MenuBarView: View {
     }
 
     /// A plain `DragGesture`, because `MenuBarExtra` panels never deliver system drag-and-drop events.
+    /// Nil outside reorder mode, so the row keeps only its own controls.
     private func reorderGesture(
         for id: String, of client: HueAPIClient, onDrop: @escaping (_ pointerY: CGFloat) -> Void
-    ) -> AnyGesture<DragGesture.Value> {
+    ) -> AnyGesture<DragGesture.Value>? {
+        guard isReordering else { return nil }
         let list = ObjectIdentifier(client)
         return AnyGesture(
             // The pointer and the row frames share the global space. A still pointer keeps its place

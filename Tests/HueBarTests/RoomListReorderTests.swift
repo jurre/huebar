@@ -260,9 +260,23 @@ struct RoomListReorderTests {
         #expect(abs(kitchenSlot.y - pointer.y) < abs(bedroomSlot.y - pointer.y))
     }
 
+    @Test func draggingARoomOutsideReorderModeLeavesTheOrder() throws {
+        // Arrange
+        let context = try createTestContext(reordering: false)
+        defer { context.cleanUp() }
+        let livingRoom = try context.center(of: "Living room, on")
+        let kitchen = try context.center(of: "Kitchen, off")
+
+        // Act
+        context.drag(from: livingRoom, to: kitchen)
+
+        // Assert
+        #expect(context.client.rooms.map(\.name) == ["Living room", "Bedroom", "Kitchen"])
+    }
+
     @Test func clickingARoomStillOpensItsDetails() throws {
         // Arrange
-        let context = try createTestContext()
+        let context = try createTestContext(reordering: false)
         defer { context.cleanUp() }
         let bedroom = try context.center(of: "Bedroom, off")
 
@@ -276,7 +290,7 @@ struct RoomListReorderTests {
 
     @Test func draggingTheBrightnessSliderDownChangesBrightnessNotOrder() throws {
         // Arrange
-        let context = try createTestContext()
+        let context = try createTestContext(reordering: false)
         defer { context.cleanUp() }
         let slider = try context.frame(of: "Living room brightness")
         let kitchen = try context.center(of: "Kitchen, off")
@@ -415,7 +429,7 @@ struct RoomListReorderTests {
 
     private func createTestContext(
         rooms: [String] = ["Living room", "Bedroom", "Kitchen"], zones: [String] = [], pinned: String? = nil,
-        secondBridgeRooms: [String] = []
+        secondBridgeRooms: [String] = [], reordering: Bool = true
     ) throws -> TestContext {
         let enhancedUI = NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface")
         NSApplication.shared.accessibilitySetValue(true, forAttribute: enhancedUI)
@@ -457,7 +471,7 @@ struct RoomListReorderTests {
         // SwiftUI ignores mouse events until the window is on screen, so park it out of sight.
         window.setFrameOrigin(NSPoint(x: -4000, y: -4000))
         window.orderFrontRegardless()
-        return TestContext(client: client, secondClient: secondClient, host: host, window: window) {
+        let context = TestContext(client: client, secondClient: secondClient, host: host, window: window) {
             window.close()
             // The clients store order and pins in the standard defaults of the test process.
             for key in [
@@ -467,6 +481,13 @@ struct RoomListReorderTests {
                 UserDefaults.standard.removeObject(forKey: key)
             }
         }
+        if reordering {
+            context.click(at: try context.center(of: "Reorder rooms and zones"))
+            _ = try context.frame(of: "Done reordering")
+            // Rows swap their toggles for handles with an animation; measure them after it ends.
+            context.settle()
+        }
+        return context
     }
 
     private func makeClient(rooms: [String], zones: [String], session: URLSession) -> HueAPIClient {
