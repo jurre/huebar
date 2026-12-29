@@ -1,5 +1,5 @@
 {
-  "originHash" : "94e76bdfe457b100640d00612c656f84fd93d20647e27bdbde80197ddd7b7b64",
+  "originHash" : "1a1cfd571d60ff83e81125821767f86d48b697cf6f36b591aba88773a3dfcfea",
   "pins" : [
     {
       "identity" : "swift-syntax",
@@ -15,8 +15,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/swiftlang/swift-testing.git",
       "state" : {
-        "revision" : "ba0861fb203553caf2e21dd0479d2c0169307021",
-        "version" : "6.4.3"
+        "revision" : "e8fb4ac7ece3c3ec57adf70afacbb9ee811290dc",
+        "version" : "6.4.4"
       }
     }
   ],
