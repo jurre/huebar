@@ -274,6 +274,23 @@ struct RoomListReorderTests {
         #expect(context.client.rooms.map(\.name) == ["Living room", "Bedroom", "Kitchen"])
     }
 
+    @Test func doneEndsReorderMode() throws {
+        // Arrange
+        let context = try createTestContext()
+        defer { context.cleanUp() }
+
+        // Act
+        context.click(at: try context.center(of: "Done reordering"))
+        context.settle()
+        let livingRoom = try context.center(of: "Living room, on")
+        let kitchen = try context.center(of: "Kitchen, off")
+        context.drag(from: livingRoom, to: kitchen)
+
+        // Assert
+        #expect(throws: Never.self) { try context.frame(of: "Toggle Living room") }
+        #expect(context.client.rooms.map(\.name) == ["Living room", "Bedroom", "Kitchen"])
+    }
+
     @Test func clickingARoomStillOpensItsDetails() throws {
         // Arrange
         let context = try createTestContext(reordering: false)
