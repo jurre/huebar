@@ -7,6 +7,9 @@ struct LightRowView: View {
     let groupedLightId: String?
     let groupId: String
     var isPinned: Bool = false
+    /// Drag that moves this row in its list. Set only in reorder mode, where the whole card
+    /// takes the drag and the row's own controls do not respond.
+    var reorderGesture: AnyGesture<DragGesture.Value>?
     let onTap: () -> Void
 
     @State private var sliderBrightness: Double = 0
@@ -19,6 +22,10 @@ struct LightRowView: View {
 
     private var isOn: Bool {
         groupedLight?.isOn ?? false
+    }
+
+    private var isReordering: Bool {
+        reorderGesture != nil
     }
 
     var body: some View {
@@ -53,14 +60,22 @@ struct LightRowView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("\(name), \(isOn ? "on" : "off")")
-                .accessibilityHint("Open room details")
+                .accessibilityHint(isReordering ? "" : "Open room details")
 
-                Toggle("", isOn: toggleBinding)
-                    .toggleStyle(.switch)
-                    .tint(.hueAccent)
-                    .labelsHidden()
-                    .disabled(groupedLightId == nil)
-                    .accessibilityLabel("Toggle \(name)")
+                if isReordering {
+                    Image(systemName: "line.3.horizontal")
+                        .font(.title3)
+                        .foregroundStyle(isOn ? foreground.opacity(0.8) : .secondary)
+                        .frame(height: 22)
+                        .accessibilityHidden(true)
+                } else {
+                    Toggle("", isOn: toggleBinding)
+                        .toggleStyle(.switch)
+                        .tint(.hueAccent)
+                        .labelsHidden()
+                        .disabled(groupedLightId == nil)
+                        .accessibilityLabel("Toggle \(name)")
+                }
             }
 
             // Brightness slider (always visible for consistent card height)
@@ -81,11 +96,18 @@ struct LightRowView: View {
                     .font(.caption2)
                     .foregroundStyle(isOn ? foreground.opacity(0.6) : .white.opacity(0.2))
             }
+            .opacity(isReordering ? 0.4 : 1)
         }
+        // In reorder mode a press anywhere on the card starts a drag, not a click on a control.
+        .allowsHitTesting(!isReordering)
         .padding(14)
         .modifier(ColorCardStyle(
             colors: isOn ? colors : nil, cornerRadius: 14, shadowOpacity: 0.3, shadowRadius: 6
         ))
+        // The glass card of an unlit room handles presses itself, so claim the whole card.
+        .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .gesture(reorderGesture)
+        .pointerStyle(isReordering ? .grabIdle : nil)
         .padding(.horizontal)
         .onAppear {
             sliderBrightness = max(groupedLight?.displayBrightness ?? 0, 1)
