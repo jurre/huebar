@@ -112,12 +112,10 @@ struct MenuBarView: View {
                     Text("HueBar")
                         .font(.headline)
                     Spacer()
-                    Button {
+                    Button("Edit") {
                         withAnimation(Self.reorderAnimation) { isReordering = true }
-                    } label: {
-                        Image(systemName: "arrow.up.arrow.down")
                     }
-                    .hueGlassIconButtonStyle()
+                    .hueGlassButtonStyle(fallback: .bordered)
                     .help("Reorder rooms and zones")
                     .accessibilityLabel("Reorder rooms and zones")
                     Button {

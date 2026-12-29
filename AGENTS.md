@@ -76,7 +76,7 @@ System drag-and-drop is **completely broken** in `MenuBarExtra` (`.window` style
 4. **AppKit `beginDraggingSession`** for drag source + AppKit destinations — drag source works (outline visible) but destination events still never fire
 5. **Custom mouse-tracking** bypassing all drag-and-drop APIs — functional but felt unnatural; overlay NSView intercepting all events is fragile (caused infinite recursion crashes in event forwarding)
 
-**Current solution:** Rooms and zones reorder with a plain SwiftUI `DragGesture`, which needs no drag session and no AppKit overlay. The gesture is active only in reorder mode: the arrows button in the header starts it, and Done (or closing the panel) ends it. `RowReorder` holds the geometry of one drag, `MenuBarView` owns the gesture and the mode, and `RoomOrderManager` persists the order in UserDefaults. The context menu (Move Up/Down/Top/Bottom) stays as the keyboard and VoiceOver route.
+**Current solution:** Rooms and zones reorder with a plain SwiftUI `DragGesture`, which needs no drag session and no AppKit overlay. The gesture is active only in reorder mode: the Edit button in the header starts it, and Done (or closing the panel) ends it. `RowReorder` holds the geometry of one drag, `MenuBarView` owns the gesture and the mode, and `RoomOrderManager` persists the order in UserDefaults. The context menu (Move Up/Down/Top/Bottom) stays as the keyboard and VoiceOver route.
 
 Rules for the reorder gesture, each confirmed with real pointer events in the panel:
 - Attach the gesture only in reorder mode (`reorderGesture` is nil otherwise). Outside the mode, a drag that misses the toggle or the slider must not move a room.
